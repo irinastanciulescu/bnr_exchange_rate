@@ -1,0 +1,7 @@
+bnr_exchange_rate.settings:
+  path: '/admin/config/services/bnr-exchange-rate'
+  defaults:
+    _form: '\Drupal\bnr_exchange_rate\Form\ExchangeRateSettingsForm'
+    _title: 'BNR Exchange Rate Settings'
+  requirements:
+    _permission: 'administer site configuration'

@@ -1,0 +1,6 @@
+name: 'BNR Exchange Rate'
+type: module
+description: 'Fetches the BNR exchange rate, saves it locally, and displays it in a custom block.'
+core_version_requirement: ^11
+package: Custom
+configure: bnr_exchange_rate.settings

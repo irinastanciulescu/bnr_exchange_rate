@@ -1,0 +1,6 @@
+bnr_exchange_rate.settings:
+  title: 'BNR Exchange Rate Settings'
+  description: 'Configure the BNR API URL and view saved data.'
+  parent: system.admin_config_services
+  route_name: bnr_exchange_rate.settings
+  weight: 100
