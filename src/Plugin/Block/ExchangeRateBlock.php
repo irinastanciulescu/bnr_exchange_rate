@@ -6,6 +6,8 @@ use Drupal\Core\Block\BlockBase;
 use Drupal\Core\Form\FormStateInterface;
 
 /**
+ * Provides a 'BNR Exchange Rate' block.
+ *
  * @Block(
  * id = "bnr_exchange_rate_block",
  * admin_label = @Translation("BNR Exchange Rate"),
@@ -14,64 +16,65 @@ use Drupal\Core\Form\FormStateInterface;
  */
 class ExchangeRateBlock extends BlockBase {
 
+  /**
+   * {@inheritdoc}
+   */
   public function defaultConfiguration() {
     return [
-      'displayed_currencies' => ['EUR', 'USD', 'GBP'],
-    ] + parent::defaultConfiguration();
+      'displayed_currencies' => ['EUR' => 'EUR'],
+    ];
   }
 
+  /**
+   * {@inheritdoc}
+   * Generates settings form for currency selection.
+   */
   public function blockForm($form, FormStateInterface $form_state) {
     $config = \Drupal::config('bnr_exchange_rate.settings');
-    $exchange_rates = $config->get('exchange_rates') ?: [];
-    
-    $available_currencies = [];
-    foreach (array_keys($exchange_rates) as $currency_code) {
-      $available_currencies[$currency_code] = $currency_code;
-    }
-
-    if (empty($available_currencies)) {
-      $available_currencies = ['EUR' => 'EUR', 'USD' => 'USD', 'GBP' => 'GBP'];
-    }
+    $rates = $config->get('exchange_rates') ?: [];
+    $options = array_combine(array_keys($rates), array_keys($rates));
 
     $form['displayed_currencies'] = [
       '#type' => 'checkboxes',
       '#title' => $this->t('Currencies to display'),
-      '#options' => $available_currencies,
+      '#options' => $options,
       '#default_value' => $this->getConfiguration()['displayed_currencies'],
     ];
 
     return $form;
   }
 
+  /**
+   * {@inheritdoc}
+   */
   public function blockSubmit($form, FormStateInterface $form_state) {
-    $this->configuration['displayed_currencies'] = array_filter($form_state->getValue('displayed_currencies'));
+    $this->setConfigurationValue('displayed_currencies', $form_state->getValue('displayed_currencies'));
   }
 
+  /**
+   * {@inheritdoc}
+   * Renders the currency list and handles cache dependencies.
+   */
   public function build() {
     $config = \Drupal::config('bnr_exchange_rate.settings');
-    $exchange_rates = $config->get('exchange_rates') ?: [];
-    $last_update_date = $config->get('last_update_date') ?: $this->t('N/A');
-    $configured_currencies = $this->getConfiguration()['displayed_currencies'];
+    $all_rates = $config->get('exchange_rates') ?: [];
+    $selected = array_filter($this->getConfiguration()['displayed_currencies']);
+    $last_update = $config->get('last_update_date');
 
-    $rendered_items = [];
-    foreach ($configured_currencies as $currency_code) {
-      if (isset($exchange_rates[$currency_code])) {
-        $rendered_items[] = "$currency_code: {$exchange_rates[$currency_code]} RON";
+    $items = [];
+    foreach ($selected as $code) {
+      if (isset($all_rates[$code])) {
+        $items[] = "$code: " . $all_rates[$code] . " RON";
       }
-    }
-
-    if (empty($rendered_items)) {
-      return ['#markup' => $this->t('Exchange rates unavailable. Run cron.')];
     }
 
     return [
       '#theme' => 'item_list',
-      '#title' => $this->t('Exchange Rates (Updated: @date)', ['@date' => $last_update_date]),
-      '#items' => $rendered_items,
+      '#title' => $this->t('BNR Rates (Updated: @date)', ['@date' => $last_update]),
+      '#items' => $items,
+      '#cache' => [
+        'tags' => ['config:bnr_exchange_rate.settings'],
+      ],
     ];
-  }
-
-  public function getCacheTags() {
-    return ['config:bnr_exchange_rate.settings'];
   }
 }

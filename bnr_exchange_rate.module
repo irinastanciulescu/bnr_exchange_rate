@@ -1,39 +1,65 @@
 <?php
 
+/**
+ * @file
+ * Primary module hooks for the BNR Exchange Rate module.
+ */
+
+use Drupal\Core\Cache\Cache;
+
+/**
+ * Implements hook_cron().
+ * * Periodically fetches exchange rates from BNR.
+ * Uses an MD5 hash comparison to ensure database writes and cache 
+ * invalidations occur only when the source data has changed.
+ */
 function bnr_exchange_rate_cron() {
   $config_factory = \Drupal::configFactory();
   $config = $config_factory->getEditable('bnr_exchange_rate.settings');
-  
-  $api_url = $config->get('api_url') ?: 'https://www.bnr.ro/nbrfxrates.xml';
+  $api_url = $config->get('api_url');
+
+  if (empty($api_url)) {
+    return;
+  }
 
   try {
-    $http_client = \Drupal::httpClient();
-    $response = $http_client->request('GET', $api_url);
-    $xml_content = (string) $response->getBody();
-    
-    $parsed_xml = simplexml_load_string($xml_content);
+    // Fetch XML data using Guzzle HTTP client.
+    $response = \Drupal::httpClient()->request('GET', $api_url);
+    $xml_data = $response->getBody()->getContents();
+    $xml = new \SimpleXMLElement($xml_data);
 
-    if ($parsed_xml && isset($parsed_xml->Body->Cube)) {
-      $fetched_date = (string) $parsed_xml->Body->Cube['date'];
-      $stored_date = $config->get('last_update_date');
+    $rates = [];
+    $publish_date = (string) $xml->Header->PublishingDate;
 
-      if ($fetched_date !== $stored_date) {
-        $exchange_rates = [];
-        foreach ($parsed_xml->Body->Cube->Rate as $rate_node) {
-          $currency_code = (string) $rate_node['currency'];
-          $exchange_rate_value = (string) $rate_node;
-          $exchange_rates[$currency_code] = $exchange_rate_value;
-        }
-
-        $config->set('last_update_date', $fetched_date)
-               ->set('exchange_rates', $exchange_rates)
-               ->save();
-
-        \Drupal::logger('bnr_exchange_rate')->info('Exchange rates updated successfully for date: @date.', ['@date' => $fetched_date]);
-      }
+    // Parse rates from the XML structure.
+    foreach ($xml->Body->Cube->Rate as $rate) {
+      $currency = (string) $rate['currency'];
+      $rates[$currency] = (float) $rate;
     }
-  } 
-  catch (\Exception $exception) {
-    \Drupal::logger('bnr_exchange_rate')->error('Failed to fetch exchange rates: @message', ['@message' => $exception->getMessage()]);
+
+    // Generate hash of current data to detect changes.
+    $new_hash = md5(serialize($rates) . $publish_date);
+    $stored_hash = $config->get('last_data_hash');
+
+    // Optimization: Skip processing if data hasn't changed.
+    if ($new_hash === $stored_hash) {
+      return;
+    }
+
+    // Persist new rates and update the hash.
+    $config->set('exchange_rates', $rates)
+      ->set('last_update_date', $publish_date)
+      ->set('last_data_hash', $new_hash)
+      ->save();
+
+    // Invalidate block cache tags only on data update.
+    Cache::invalidateTags(['config:bnr_exchange_rate.settings']);
+
+    \Drupal::logger('bnr_exchange_rate')->info('Exchange rates updated successfully.');
+  }
+  catch (\Exception $e) {
+    \Drupal::logger('bnr_exchange_rate')->error('Failed to fetch BNR rates: @message', [
+      '@message' => $e->getMessage(),
+    ]);
   }
 }
